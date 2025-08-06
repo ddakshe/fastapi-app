@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastapi-deployment
+  namespace: fastapi-app
+  labels:
+    app: fastapi-app
+    version: v1
+spec:
+  replicas: 2 # Pod를 2개로 설정
+  selector:
+    matchLabels:
+      app: fastapi-app
+  template:
+    metadata:
+      labels:
+        app: fastapi-app
+        version: v1
+    spec:
+      # 보안 컨텍스트 설정
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      
+      containers:
+      - name: fastapi-app
+        image: fastapi-app:latest  # 실제 이미지 레지스트리 경로로 변경
+        imagePullPolicy: Never
+        
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        
+        # 환경 변수 설정 (ConfigMap과 Secret 사용)
+        envFrom:
+        - configMapRef:
+            name: fastapi-config
+        - secretRef:
+            name: fastapi-secret
+        
+        # 리소스 제한
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        # 헬스체크 설정
+        livenessProbe:
+          httpGet:
+            path: /api/v1/health
+            port: 8000
+            httpHeaders:
+            - name: Host
+              value: localhost
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /api/v1/ready
+            port: 8000
+            httpHeaders:
+            - name: Host
+              value: localhost
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        
+        # 보안 컨텍스트 (readOnlyRootFilesystem 임시 비활성화)
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # 임시로 false로 변경
+          capabilities:
+            drop:
+            - ALL
+        
+        # 임시 볼륨 마운트
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: var-tmp
+          mountPath: /var/tmp
+      
+      # 임시 볼륨 설정
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: var-tmp
+        emptyDir: {}
+      
+      # Pod 중단 시 graceful shutdown
+      terminationGracePeriodSeconds: 30
